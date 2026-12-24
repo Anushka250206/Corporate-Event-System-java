@@ -1,0 +1,73 @@
+.navbar {
+  position: sticky; top: 0; z-index: 100;
+  background: var(--primary);
+  box-shadow: 0 2px 20px rgba(0,0,0,0.2);
+}
+.navbar-inner {
+  max-width: 1280px; margin: 0 auto;
+  padding: 0 24px; height: 64px;
+  display: flex; align-items: center; gap: 32px;
+}
+.navbar-brand {
+  display: flex; align-items: center; gap: 8px;
+  font-family: 'Playfair Display', serif;
+  font-size: 20px; font-weight: 700;
+  color: #fff; white-space: nowrap;
+}
+.brand-icon { font-size: 18px; }
+.brand-text { letter-spacing: -0.02em; }
+
+.navbar-links {
+  display: flex; align-items: center; gap: 4px; flex: 1;
+}
+.nav-link {
+  padding: 7px 14px; border-radius: 6px;
+  font-size: 14px; font-weight: 500;
+  color: rgba(255,255,255,0.7);
+  transition: all 0.2s ease;
+}
+.nav-link:hover { color: #fff; background: rgba(255,255,255,0.1); }
+.nav-link.active { color: #fff; background: rgba(233,69,96,0.25); }
+
+.navbar-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+
+.user-menu { display: flex; align-items: center; gap: 10px; }
+.user-chip { display: flex; align-items: center; gap: 8px; }
+.avatar {
+  width: 32px; height: 32px; border-radius: 50%;
+  background: var(--accent); color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 700;
+}
+.user-name { color: #fff; font-size: 14px; font-weight: 500; }
+.role-tag {
+  font-size: 10px; font-weight: 700;
+  padding: 2px 7px; border-radius: 10px;
+  text-transform: uppercase; letter-spacing: 0.06em;
+}
+.role-admin { background: #fee2e2; color: #991b1b; }
+.role-organizer { background: #ede9fe; color: #5b21b6; }
+.role-attendee { background: #d1fae5; color: #065f46; }
+
+.auth-buttons { display: flex; align-items: center; gap: 8px; }
+
+.hamburger {
+  display: none;
+  background: none; border: none;
+  color: #fff; font-size: 20px; cursor: pointer;
+  padding: 4px 8px;
+}
+
+@media (max-width: 768px) {
+  .hamburger { display: block; }
+  .navbar-links {
+    display: none; position: absolute;
+    top: 64px; left: 0; right: 0;
+    background: var(--primary);
+    flex-direction: column; align-items: stretch;
+    padding: 12px 16px; gap: 4px;
+    border-top: 1px solid rgba(255,255,255,0.1);
+  }
+  .navbar-links.open { display: flex; }
+  .user-name, .role-tag { display: none; }
+}

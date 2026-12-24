@@ -1,0 +1,38 @@
+.event-card {
+  padding: 22px;
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.event-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 36px rgba(26,26,46,0.14);
+}
+.event-card-top {
+  display: flex; align-items: center; justify-content: space-between;
+}
+.event-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+.full-tag {
+  font-size: 10px; font-weight: 800;
+  color: #fff; background: var(--danger);
+  padding: 2px 8px; border-radius: 4px;
+  letter-spacing: 0.06em;
+}
+.event-card-title {
+  font-size: 17px; font-weight: 700;
+  color: var(--primary); line-height: 1.3;
+}
+.event-card-desc { font-size: 13px; color: var(--text-muted); line-height: 1.5; }
+.event-card-meta {
+  display: flex; flex-direction: column; gap: 4px;
+  font-size: 12px; color: var(--text-muted);
+}
+.event-card-meta span { display: flex; align-items: center; gap: 5px; }
+.event-card-seats { margin-top: auto; }
+.seats-info {
+  display: flex; justify-content: space-between;
+  font-size: 12px; font-weight: 600;
+  margin-bottom: 5px;
+  color: var(--text-muted);
+}
+.seats-left.zero { color: var(--danger); }
