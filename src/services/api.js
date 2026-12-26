@@ -4,7 +4,16 @@ const API = axios.create({ baseURL: 'http://localhost:8080/api' });
 
 API.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+
+  const isAuthEndpoint =
+    /^\/auth\/(login|register)(?:\?|$)/.test(config.url || '');
+
+  if (isAuthEndpoint) {
+    delete config.headers.Authorization;
+  } else if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+
   return config;
 });
 
