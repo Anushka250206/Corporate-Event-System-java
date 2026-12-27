@@ -25,6 +25,20 @@ public class RegistrationController {
         return ResponseEntity.noContent().build();
     }
 
+    @PatchMapping("/events/{eventId}/attendance/{registrationId}")
+    @org.springframework.security.access.prepost.PreAuthorize(
+            "hasAnyRole('ADMIN','ORGANIZER')")
+    public ResponseEntity<RegistrationDto> markAttendance(
+            @PathVariable Long eventId,
+            @PathVariable Long registrationId,
+            Authentication authentication) {
+
+        return ResponseEntity.ok(
+                registrationService.markAttendance(
+                        eventId,
+                        registrationId,
+                        authentication.getName()));
+    }
     @GetMapping("/my")
     public ResponseEntity<List<RegistrationDto>> myRegistrations(Authentication authentication) {
         String email = authentication.getName();
@@ -32,7 +46,12 @@ public class RegistrationController {
     }
 
     @GetMapping("/events/{eventId}")
-    public ResponseEntity<List<RegistrationDto>> eventRegistrations(@PathVariable Long eventId) {
-        return ResponseEntity.ok(registrationService.getEventRegistrations(eventId));
+    public ResponseEntity<List<RegistrationDto>> eventRegistrations(
+            @PathVariable Long eventId,
+            Authentication authentication) {
+
+        return ResponseEntity.ok(
+                registrationService.getEventRegistrations(
+                        eventId, authentication.getName()));
     }
 }

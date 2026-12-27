@@ -43,6 +43,15 @@ public class Registration {
 
     @Column(name = "registered_at")
     private LocalDateTime registeredAt;
+    @Column(name = "ticket_token_hash", length = 64, unique = true)
+private String ticketTokenHash;
+
+@Column(name = "checked_in_at")
+private LocalDateTime checkedInAt;
+
+@Builder.Default
+@Column(name = "ticket_version", nullable = false)
+private Integer ticketVersion = 1;
 
     @PrePersist
     public void onCreate() {

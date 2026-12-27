@@ -1,6 +1,9 @@
+import WaitlistManagement from './WaitlistManagement';
+import WaitlistPanel from './WaitlistPanel';
+import QRCheckIn from './QRCheckIn';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { eventsAPI, registrationsAPI, feedbackAPI } from '../services/api';
+import { eventsAPI, registrationsAPI, feedbackAPI, waitlistAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import './EventDetail.css';
 
@@ -18,15 +21,18 @@ const EventDetail = () => {
   const { user, isOrganizer, isAdmin } = useAuth();
 
   const [event, setEvent] = useState(null);
+  const [availability, setAvailability] = useState(null);
   const [registrations, setRegistrations] = useState([]);
   const [feedbackData, setFeedbackData] = useState({ feedbacks: [], averageRating: 0, totalFeedback: 0 });
   const [isRegistered, setIsRegistered] = useState(false);
+  const [myRegistrationStatus, setMyRegistrationStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
   const [showFeedbackForm, setShowFeedbackForm] = useState(false);
   const [fbForm, setFbForm] = useState({ rating: 5, comment: '' });
   const [tab, setTab] = useState('details');
+  const [attendanceLoadingId, setAttendanceLoadingId] = useState(null);
 
   useEffect(() => { loadAll(); }, [id]);
 
@@ -38,11 +44,22 @@ const EventDetail = () => {
         feedbackAPI.getEventFeedback(id)
       ]);
       setEvent(evRes.data);
-      setFeedbackData(fbRes.data);
+      try {
+        const availabilityResponse = await waitlistAPI.availability(id);
+        setAvailability(availabilityResponse.data);
+      } catch {
+        setAvailability(null);
+      }
+      setFeedbackData({
+        ...fbRes.data,
+        feedbacks: fbRes.data.feedbacks ?? fbRes.data.feedback ?? []
+      });
 
       if (user) {
         const myRegs = await registrationsAPI.myRegistrations();
-        setIsRegistered(myRegs.data.some(r => r.eventId === +id && r.status === 'REGISTERED'));
+        const myRegistration = myRegs.data.find(r => r.eventId === +id);
+        setMyRegistrationStatus(myRegistration?.status || null);
+        setIsRegistered(myRegistration?.status === 'REGISTERED');
 
         if (isOrganizer()) {
           const regsRes = await registrationsAPI.eventRegistrations(id);
@@ -53,6 +70,34 @@ const EventDetail = () => {
     finally { setLoading(false); }
   };
 
+  const handleMarkAttendance = async (registrationId) => {
+    if (!window.confirm('Mark this attendee as attended?')) return;
+
+    setAttendanceLoadingId(registrationId);
+    setMsg({ type: '', text: '' });
+
+    try {
+      const response = await registrationsAPI.markAttendance(id, registrationId);
+
+      setRegistrations(prev =>
+        prev.map(r => r.id === registrationId ? response.data : r)
+      );
+
+      setMsg({
+        type: 'success',
+        text: 'Attendance marked successfully.'
+      });
+    } catch (err) {
+      setMsg({
+        type: 'error',
+        text: err.response?.data?.error ||
+              err.response?.data?.message ||
+              'Unable to mark attendance.'
+      });
+    } finally {
+      setAttendanceLoadingId(null);
+    }
+  };
   const handleRegister = async () => {
     if (!user) return navigate('/login');
     setActionLoading(true);
@@ -105,8 +150,15 @@ const EventDetail = () => {
   if (!event) return <div className="container" style={{ padding: 40 }}><div className="alert alert-error">Event not found.</div></div>;
 
   const pct = event.seatLimit ? Math.round((event.registeredCount / event.seatLimit) * 100) : 0;
-  const isFull = event.availableSeats <= 0;
+  const isFull = availability
+    ? availability.availableSeats <= 0
+    : event.availableSeats <= 0;
+
+  const canRegisterDirectly = availability?.canRegisterDirectly === true;
   const canEdit = isOrganizer() && (isAdmin() || event.organizerId === user?.userId);
+  const hasReviewed = feedbackData.feedbacks?.some(
+    fb => Number(fb.userId) === Number(user?.userId)
+  ) ?? false;
 
   return (
     <div className="event-detail-page">
@@ -165,7 +217,7 @@ const EventDetail = () => {
                     <span className="total-fb">({feedbackData.totalFeedback} reviews)</span>
                   </div>
                 </div>
-                {user && isRegistered && event.status === 'COMPLETED' && (
+                {user && myRegistrationStatus === 'ATTENDED' && event.status === 'COMPLETED' && !hasReviewed && (
                   <button className="btn btn-primary btn-sm" onClick={() => setShowFeedbackForm(!showFeedbackForm)}>
                     {showFeedbackForm ? 'Cancel' : '+ Write Review'}
                   </button>
@@ -225,7 +277,7 @@ const EventDetail = () => {
               ) : (
                 <div className="table-wrap">
                   <table>
-                    <thead><tr><th>#</th><th>Name</th><th>Status</th><th>Registered At</th></tr></thead>
+                    <thead><tr><th>#</th><th>Name</th><th>Status</th><th>Registered At</th><th>Actions</th></tr></thead>
                     <tbody>
                       {registrations.map((r, i) => (
                         <tr key={r.id}>
@@ -233,6 +285,25 @@ const EventDetail = () => {
                           <td>{r.userFullName}</td>
                           <td><span className={`badge badge-${r.status?.toLowerCase()}`}>{r.status}</span></td>
                           <td>{new Date(r.registeredAt).toLocaleDateString()}</td>
+                           <td>
+                             {r.status === 'REGISTERED' ? (
+                               <button
+                                 className="btn btn-primary btn-sm"
+                                 disabled={attendanceLoadingId !== null || new Date(event.eventDate) > new Date() || event.status === 'CANCELLED'}
+                                 onClick={() => handleMarkAttendance(r.id)}
+                               >
+                                 {attendanceLoadingId === r.id
+                                   ? 'Updating...'
+                                   : new Date(event.eventDate) > new Date() ? 'Attendance Not Open' : 'Mark Attended'}
+                               </button>
+                             ) : r.status === 'ATTENDED' ? (
+                               <span className="badge badge-completed">
+                                 Attended
+                               </span>
+                             ) : (
+                               <span className="text-muted">—</span>
+                             )}
+                           </td>
                         </tr>
                       ))}
                     </tbody>
@@ -241,9 +312,31 @@ const EventDetail = () => {
               )}
             </div>
           )}
+          {tab === 'attendees' && canEdit && (
+            <QRCheckIn
+              eventId={Number(id)}
+              onSuccess={loadAll}
+              disabled={
+                new Date(event.eventDate) > new Date() ||
+                event.status === 'CANCELLED'
+              }
+            />
+          )}
+          {canEdit && (
+            <WaitlistManagement eventId={Number(id)} />
+          )}
         </div>
-
         <div className="detail-sidebar">
+          {user && !isAdmin() && !canEdit &&
+            !isRegistered && event.status === 'UPCOMING' && (
+            <WaitlistPanel
+              eventId={Number(id)}
+              event={event}
+              availability={availability}
+              user={user}
+              onUpdate={loadAll}
+            />
+          )}
           <div className="card sidebar-card">
             <div className="sidebar-seats">
               <div className="seats-nums">
@@ -264,8 +357,8 @@ const EventDetail = () => {
                 </button>
               ) : (
                 <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center' }}
-                  onClick={handleRegister} disabled={actionLoading || isFull || event.status === 'CANCELLED' || event.status === 'COMPLETED'}>
-                  {actionLoading ? 'Registering...' : isFull ? 'Event Full' : '✓ Register Now'}
+                  onClick={handleRegister} disabled={actionLoading || !canRegisterDirectly}>
+                  {actionLoading ? 'Registering...' : canRegisterDirectly ? 'Register Now' : isFull ? 'Event Full' : 'Registration Unavailable'}
                 </button>
               )
             ) : (

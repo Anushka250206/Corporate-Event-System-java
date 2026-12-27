@@ -54,6 +54,8 @@ public class SecurityConfig {
                                 "/api/companies",
                                 "/api/companies/*/departments",
                                 "/api/feedback/events/**").permitAll()
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/waitlist/events/*/availability").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/companies/**").hasRole("ADMIN")
                         .requestMatchers("/api/registrations/events/*")

@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
 public class RegistrationDto {
     private Long id;
     private Long userId;
+    private String userFullName;
     private Long eventId;
     private String eventTitle;
     private String status;

@@ -4,6 +4,8 @@ import com.corporate.events.dto.RegistrationDto;
 import com.corporate.events.entity.Event;
 import com.corporate.events.entity.Registration;
 import com.corporate.events.entity.User;
+import com.corporate.events.entity.EventWaitlist;
+import com.corporate.events.repository.EventWaitlistRepository;
 import com.corporate.events.repository.EventRepository;
 import com.corporate.events.repository.RegistrationRepository;
 import com.corporate.events.repository.UserRepository;
@@ -22,14 +24,22 @@ public class RegistrationService {
     private final RegistrationRepository registrationRepository;
     private final EventRepository eventRepository;
     private final UserRepository userRepository;
+    private final EventWaitlistRepository waitlistRepository;
+    private final EventWaitlistService waitlistService;
 
     @Transactional
     public RegistrationDto register(Long eventId, String email) {
         User user = findUser(email);
-        Event event = eventRepository.findById(eventId)
+        Event event = eventRepository.findByIdForUpdate(eventId)
                 .orElseThrow(() ->
                         new IllegalArgumentException("Event not found"));
 
+        waitlistService.expireStaleOffersForLockedEvent(event);
+        if (event.getOrganizer() != null
+                && event.getOrganizer().getId().equals(user.getId())) {
+            throw new IllegalArgumentException(
+                    "You cannot register for an event you organize");
+        }
         if (event.getStatus() != Event.Status.UPCOMING) {
             throw new IllegalArgumentException(
                     "Registration is only allowed for upcoming events");
@@ -50,11 +60,23 @@ public class RegistrationService {
                     "You are already registered for this event");
         }
 
-        long occupiedSeats = registrationRepository
-                .countByEventIdAndStatus(
-                        eventId, Registration.Status.REGISTERED);
+        long occupiedSeats = registrationRepository.countByEventIdAndStatusIn(
+                eventId,
+                java.util.List.of(
+                        Registration.Status.REGISTERED,
+                        Registration.Status.ATTENDED));
 
-        if (occupiedSeats >= event.getSeatLimit()) {
+        long waitingUsers = waitlistRepository.countByEventIdAndStatus(
+                eventId, EventWaitlist.Status.WAITING);
+
+        if (waitingUsers > 0) {
+            throw new IllegalArgumentException(
+                    "This event has an active waitlist. New bookings must use the waitlist.");
+        }
+        long reservedSeats = waitlistRepository.countByEventIdAndStatus(
+                eventId, EventWaitlist.Status.OFFERED);
+
+        if (occupiedSeats + reservedSeats >= event.getSeatLimit()) {
             throw new IllegalArgumentException(
                     "Event is fully booked");
         }
@@ -64,6 +86,8 @@ public class RegistrationService {
         if (existing != null) {
             registration = existing;
             registration.setStatus(Registration.Status.REGISTERED);
+            registration.setTicketTokenHash(null);
+            registration.setCheckedInAt(null);
             registration.setRegisteredAt(LocalDateTime.now());
         } else {
             registration = Registration.builder()
@@ -86,6 +110,10 @@ public class RegistrationService {
     public void cancel(Long eventId, String email) {
         User user = findUser(email);
 
+        Event lockedEvent = eventRepository.findByIdForUpdate(eventId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Event not found"));
+
         Registration registration = registrationRepository
                 .findByUserIdAndEventId(user.getId(), eventId)
                 .orElseThrow(() ->
@@ -96,7 +124,7 @@ public class RegistrationService {
                     "Only active registrations can be cancelled");
         }
 
-        Event event = registration.getEvent();
+        Event event = lockedEvent;
 
         if (event.getStatus() != Event.Status.UPCOMING ||
                 !event.getEventDate().isAfter(LocalDateTime.now())) {
@@ -105,14 +133,24 @@ public class RegistrationService {
         }
 
         registration.setStatus(Registration.Status.CANCELLED);
+        registration.setTicketTokenHash(null);
+        registration.setCheckedInAt(null);
+        registration.setTicketVersion(
+                (registration.getTicketVersion() == null
+                        ? 1 : registration.getTicketVersion()) + 1);
         registrationRepository.save(registration);
 
-        long occupiedSeats = registrationRepository
-                .countByEventIdAndStatus(
-                        eventId, Registration.Status.REGISTERED);
+        long occupiedSeats = registrationRepository.countByEventIdAndStatusIn(
+                eventId,
+                java.util.List.of(
+                        Registration.Status.REGISTERED,
+                        Registration.Status.ATTENDED));
 
         event.setRegisteredCount(Math.toIntExact(occupiedSeats));
         eventRepository.save(event);
+
+        // Offer the released seat to the next waiting attendee.
+        waitlistService.allocateOffersForLockedEvent(event);
     }
 
     @Transactional(readOnly = true)
@@ -126,10 +164,22 @@ public class RegistrationService {
     }
 
     @Transactional(readOnly = true)
-    public List<RegistrationDto> getEventRegistrations(Long eventId) {
+    public List<RegistrationDto> getEventRegistrations(Long eventId, String actorEmail) {
         Event event = eventRepository.findById(eventId)
                 .orElseThrow(() ->
                         new IllegalArgumentException("Event not found"));
+
+        User actor = findUser(actorEmail);
+
+        boolean isAdmin = actor.getRole() == User.Role.ADMIN;
+        boolean isOwner = actor.getRole() == User.Role.ORGANIZER
+                && event.getOrganizer() != null
+                && event.getOrganizer().getId().equals(actor.getId());
+
+        if (!isAdmin && !isOwner) {
+            throw new AccessDeniedException(
+                    "Only the event organizer or administrator can view attendees");
+        }
 
         return registrationRepository.findByEventId(event.getId())
                 .stream()
@@ -137,6 +187,56 @@ public class RegistrationService {
                 .toList();
     }
 
+    @Transactional
+    public RegistrationDto markAttendance(
+            Long eventId,
+            Long registrationId,
+            String actorEmail) {
+
+        User actor = findUser(actorEmail);
+
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Event not found"));
+
+        boolean isAdmin = actor.getRole() == User.Role.ADMIN;
+        boolean isOwner = actor.getRole() == User.Role.ORGANIZER
+                && event.getOrganizer() != null
+                && event.getOrganizer().getId().equals(actor.getId());
+
+        if (!isAdmin && !isOwner) {
+            throw new AccessDeniedException(
+                    "Only the event organizer or an administrator can mark attendance");
+        }
+
+        if (event.getEventDate().isAfter(LocalDateTime.now())) {
+            throw new IllegalArgumentException(
+                    "Attendance cannot be marked before the event starts");
+        }
+
+        if (event.getStatus() == Event.Status.CANCELLED) {
+            throw new IllegalArgumentException(
+                    "Attendance cannot be marked for cancelled events");
+        }
+
+        Registration registration = registrationRepository.findById(registrationId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Registration not found"));
+
+        if (!registration.getEvent().getId().equals(eventId)) {
+            throw new IllegalArgumentException(
+                    "Registration does not belong to this event");
+        }
+
+        if (registration.getStatus() != Registration.Status.REGISTERED) {
+            throw new IllegalArgumentException(
+                    "Only active registrations can be marked attended");
+        }
+
+        registration.setStatus(Registration.Status.ATTENDED);
+
+        return toDto(registrationRepository.save(registration));
+    }
     private User findUser(String email) {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() ->
@@ -153,6 +253,7 @@ public class RegistrationService {
         return RegistrationDto.builder()
                 .id(registration.getId())
                 .userId(registration.getUser().getId())
+                .userFullName(registration.getUser().getFullName())
                 .eventId(registration.getEvent().getId())
                 .eventTitle(registration.getEvent().getTitle())
                 .status(registration.getStatus().name())

@@ -42,15 +42,84 @@ public class AdminService {
     }
 
     @Transactional
-    public void toggleUserActive(Long id) {
+    public void toggleUserActive(Long id, String actorEmail) {
+        User actor = userRepository.findByEmail(actorEmail)
+                .orElseThrow(() ->
+                        new org.springframework.security.access.AccessDeniedException(
+                                "Administrator not found"));
+
+        if (actor.getRole() != User.Role.ADMIN ||
+                !Boolean.TRUE.equals(actor.getActive())) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Administrator access required");
+        }
+
+        if (actor.getId().equals(id)) {
+            throw new IllegalArgumentException(
+                    "You cannot deactivate your own administrator account");
+        }
+
         User user = userRepository.findById(id)
                 .orElseThrow(() ->
                         new IllegalArgumentException("User not found"));
+
+        if (user.getRole() == User.Role.ADMIN
+                && Boolean.TRUE.equals(user.getActive())
+                && userRepository.countByRoleAndActive(User.Role.ADMIN, true) <= 1) {
+            throw new IllegalArgumentException(
+                    "Cannot deactivate the last active administrator");
+        }
 
         user.setActive(!Boolean.TRUE.equals(user.getActive()));
         userRepository.save(user);
     }
 
+    @Transactional
+    public UserDto updateUserRole(Long userId, String roleName, String actorEmail) {
+
+        User actor = userRepository.findByEmail(actorEmail)
+                .orElseThrow(() ->
+                        new org.springframework.security.access.AccessDeniedException(
+                                "Administrator not found"));
+
+        if (actor.getRole() != User.Role.ADMIN ||
+                !Boolean.TRUE.equals(actor.getActive())) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Administrator access required");
+        }
+
+        User target = userRepository.findById(userId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("User not found"));
+
+        if (target.getId().equals(actor.getId())) {
+            throw new IllegalArgumentException(
+                    "You cannot change your own role");
+        }
+
+        if (target.getRole() == User.Role.ADMIN) {
+            throw new IllegalArgumentException(
+                    "Administrator roles cannot be changed here");
+        }
+
+        User.Role newRole;
+
+        try {
+            newRole = User.Role.valueOf(roleName.trim().toUpperCase());
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("Invalid role");
+        }
+
+        if (newRole != User.Role.ATTENDEE &&
+                newRole != User.Role.ORGANIZER) {
+            throw new IllegalArgumentException(
+                    "Only ATTENDEE and ORGANIZER roles are allowed");
+        }
+
+        target.setRole(newRole);
+
+        return toDto(userRepository.save(target));
+    }
     private UserDto toDto(User user) {
         return UserDto.builder()
                 .id(user.getId())
