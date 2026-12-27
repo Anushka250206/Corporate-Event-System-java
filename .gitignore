@@ -5,3 +5,22 @@ target/
 .env
 .env.local
 .env.*.local
+@'
+
+# Local development backups
+*.bak
+*.backup
+*.before-*
+*backup*
+ui-backup-*/
+
+# Generated files
+node_modules/
+build/
+target/
+
+# Local secrets
+.env
+.env.*
+!.env.example
+'@ | Add-Content ".gitignore"
