@@ -186,3 +186,38 @@ All passwords are `password123`
 - **CORS error:** Ensure backend is running on 8080 and frontend on 3000
 - **DB connection refused:** Check MySQL is running and credentials are correct
 - **JWT errors:** Clear browser localStorage and log in again
+
+
+
+cd "$env:USERPROFILE\Downloads\Corporate-Event-System-java"
+
+git status
+git switch main
+git pull --ff-only origin main
+
+Get-NetTCPConnection -LocalPort 3306 -State Listen -ErrorAction SilentlyContinue
+$mysqlHome = "$env:USERPROFILE\Tools\mysql-26.10.0.1-winx64"
+$dataDir = "$env:USERPROFILE\Tools\mysql-data"
+
+& "$mysqlHome\bin\mysqld.exe" `
+    --no-defaults `
+    --console `
+    --basedir="$mysqlHome" `
+    --datadir="$dataDir" `
+    --port=3306 `
+    --bind-address=127.0.0.1
+
+
+    cd "$env:USERPROFILE\Downloads\Corporate-Event-System-java"
+
+$env:DB_USERNAME = "event_app"
+
+$securePassword = Read-Host "MySQL password" -AsSecureString
+$env:DB_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password
+
+& "$env:USERPROFILE\Tools\apache-maven-3.10.3\bin\mvn.cmd" spring-boot:run
+
+
+cd "$env:USERPROFILE\Downloads\Corporate-Event-System-java"
+
+npm start
