@@ -23,9 +23,19 @@ public class AdminController {
         return ResponseEntity.ok(adminService.getAllUsers());
     }
 
+    @PatchMapping("/users/{id}/role")
+    public ResponseEntity<UserDto> updateRole(
+            @PathVariable Long id,
+            @RequestBody java.util.Map<String, String> body,
+            java.security.Principal principal) {
+
+        return ResponseEntity.ok(
+                adminService.updateUserRole(
+                        id, body.get("role"), principal.getName()));
+    }
     @PatchMapping("/users/{id}/toggle")
-    public ResponseEntity<Void> toggleUser(@PathVariable Long id) {
-        adminService.toggleUserActive(id);
+    public ResponseEntity<Void> toggleUser(@PathVariable Long id, java.security.Principal principal) {
+        adminService.toggleUserActive(id, principal.getName());
         return ResponseEntity.ok().build();
     }
 }
